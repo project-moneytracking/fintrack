@@ -58,7 +58,7 @@ async function v(espressione) {
 }
 
 async function foto(nome, intera = false) {
-  await v(`(__.el("#avviso").hidden = true, true)`);
+  await v(`(__.el("#avviso") && (__.el("#avviso").hidden = true), true)`);
   writeFileSync(
     join(cartella, `${nome}.png`),
     await sessione.screenshot(intera),
@@ -749,6 +749,41 @@ await prova(
     return risposte === "a,b" && titolo === "due" && location.hash === "#impostazioni"
       ? true : { risposte, titolo, hash: location.hash };
   })()`),
+);
+
+// ---------------------------------------------------------------- privacy (fase 4)
+
+await prova(
+  "CA-8.2 pagina privacy raggiungibile dalle impostazioni, in italiano e inglese",
+  async () => {
+    await v(
+      `(async () => { location.hash = "#impostazioni"; await __.pausa(300); return true; })()`,
+    );
+    const href = await v(`__.el("#link-privacy").href`);
+    let r;
+    try {
+      await sessione.vai(href);
+      r = await v(`({
+    it: document.querySelector("#italiano h1").textContent,
+    en: document.querySelector("#english h1").textContent,
+    visibili: __.visibile("#italiano h1") && __.visibile("#english h1"),
+    appdata: document.body.innerText.includes("drive.appdata"),
+    cancella: document.body.innerText.includes("Elimina dati app nascosti"),
+    larghezzaOk: document.documentElement.scrollWidth <= window.innerWidth,
+  })`);
+      await foto("14-privacy", true);
+    } finally {
+      await sessione.vai(indirizzo); // le prove dopo continuano nell'app anche se questa fallisce
+    }
+    const ok =
+      r.it === "Dove finiscono i tuoi dati" &&
+      r.en === "Where your data goes" &&
+      r.visibili &&
+      r.appdata &&
+      r.cancella &&
+      r.larghezzaOk;
+    return ok ? true : r;
+  },
 );
 
 // ---------------------------------------------------------------- lingua e navigazione
