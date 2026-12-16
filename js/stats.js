@@ -250,3 +250,86 @@ export function percentualiInDecimi(valori, totale) {
   }
   return base;
 }
+
+// ---------------------------------------------------------------- filtri (fase 7)
+
+/** Testo per la ricerca: senza maiuscole, senza accenti e senza spazi ai bordi. */
+export function normalizzaRicerca(testo) {
+  return String(testo)
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLocaleLowerCase("it")
+    .trim();
+}
+
+/** Filtri vuoti: nessun filtro attivo. */
+export function filtriVuoti() {
+  return { tipo: "", categorie: [], da: "", a: "", testo: "" };
+}
+
+export function filtriAttivi(filtri) {
+  return (
+    filtri.tipo !== "" ||
+    filtri.categorie.length > 0 ||
+    filtri.da !== "" ||
+    filtri.a !== "" ||
+    normalizzaRicerca(filtri.testo) !== ""
+  );
+}
+
+/**
+ * Movimenti non eliminati che rispettano tutti i filtri:
+ * tipo, una o più categorie, intervallo di date (estremi inclusi, anche uno solo)
+ * e ricerca nella descrizione senza maiuscole né accenti (CA-11.1).
+ */
+export function filtraMovimenti(movimenti, filtri) {
+  const cercato = normalizzaRicerca(filtri.testo);
+  const categorie = new Set(filtri.categorie);
+  return movimenti.filter(
+    (m) =>
+      !m.eliminato &&
+      (filtri.tipo === "" || m.tipo === filtri.tipo) &&
+      (categorie.size === 0 || categorie.has(m.categoriaId)) &&
+      (filtri.da === "" || m.data >= filtri.da) &&
+      (filtri.a === "" || m.data <= filtri.a) &&
+      (cercato === "" || normalizzaRicerca(m.descrizione).includes(cercato)),
+  );
+}
+
+// ---------------------------------------------------------------- budget (fase 7)
+
+/**
+ * Budget mensile delle categorie di uscita nel mese `AAAA-MM`: per ogni categoria non
+ * eliminata con un budget, quanto è stato speso (movimenti non eliminati), la percentuale
+ * intera (arrotondata per difetto) e se il budget è superato. Dalla percentuale più alta.
+ */
+export function avanzamentoBudget(movimenti, categorie, mese) {
+  const { da, a } = limitiMese(mese);
+  const spesi = new Map();
+  for (const m of filtraPeriodo(movimenti, da, a)) {
+    if (m.tipo !== "uscita") continue;
+    spesi.set(m.categoriaId, (spesi.get(m.categoriaId) ?? 0) + m.importoCent);
+  }
+  return categorie
+    .filter(
+      (c) =>
+        !c.eliminato && c.tipo === "uscita" && c.budgetMensileCent !== null,
+    )
+    .map((c) => {
+      const spesoCent = spesi.get(c.id) ?? 0;
+      const budgetCent = c.budgetMensileCent;
+      return {
+        categoriaId: c.id,
+        spesoCent,
+        budgetCent,
+        restanteCent: budgetCent - spesoCent,
+        percentuale: Math.floor((spesoCent * 100) / budgetCent),
+        superato: spesoCent > budgetCent,
+      };
+    })
+    .sort(
+      (x, y) =>
+        y.spesoCent * x.budgetCent - x.spesoCent * y.budgetCent ||
+        (x.categoriaId < y.categoriaId ? -1 : 1),
+    );
+}
